@@ -1,315 +1,342 @@
 // assets/js/dashboard.js
+// Panel privado del cliente: servicios, consultas de soporte y datos de la cuenta.
 
-let currentUserEmail = '';
-let currentSelectedService = null;
+let usuario = null;
+let servicios = [];
+let servicioAbierto = null;
+let ultimoFoco = null;
+
+const ESTADOS_ACTIVOS = ['activo', 'al día', 'resuelto'];
+
+/* --- UTILIDADES --- */
+
+const $ = id => document.getElementById(id);
+
+// Todo lo que viene de la base se escapa antes de ir al HTML.
+function escapar(texto) {
+  return String(texto ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function claseEstado(estado) {
+  const activo = ESTADOS_ACTIVOS.includes(String(estado || '').toLowerCase());
+  return activo ? 'estado estado--activo' : 'estado';
+}
+
+function iniciales(nombre) {
+  return String(nombre || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(p => p[0])
+    .join('')
+    .toUpperCase();
+}
+
+function avisar(id, texto, tipo = '') {
+  const el = $(id);
+  el.textContent = texto;
+  el.className = 'mensaje' + (tipo ? ` mensaje--${tipo}` : '');
+}
+
+function linkSeguro(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/* --- INICIO --- */
 
 document.addEventListener('DOMContentLoaded', async () => {
   const { data: { session }, error } = await _supabase.auth.getSession();
-  
+
   if (error || !session) {
-    window.location.href = 'index.html';
+    window.location.replace('index.html');
     return;
   }
 
-  const user = session.user;
-  currentUserEmail = user.email;
-  const userName = user.user_metadata?.full_name || user.email;
+  usuario = session.user;
+  mostrarUsuario();
+  conectarEventos();
 
-  // Actualizar interfaz con datos del usuario
-  const userEmailSpan = document.getElementById('user-email');
-  if (userEmailSpan) userEmailSpan.innerText = userName;
-
-  const dropdownName = document.getElementById('dropdown-name');
-  if (dropdownName) dropdownName.innerText = userName;
-  
-  const dropdownEmail = document.getElementById('dropdown-email');
-  if (dropdownEmail) dropdownEmail.innerText = currentUserEmail;
-
-  const nameInput = document.getElementById('update-fullname');
-  if (nameInput) nameInput.value = user.user_metadata?.full_name || '';
-
-  // Cargar datos desde Supabase
-  await loadCustomerServices();
-  await loadCustomerTickets();
+  await Promise.all([cargarServicios(), cargarConsultas()]);
 });
 
-/* --- MÓDULO DE SERVICIOS --- */
+function nombreUsuario() {
+  return usuario.user_metadata?.full_name || usuario.email;
+}
 
-// Cargar servicios desde Supabase y habilitar evento de clic
-async function loadCustomerServices() {
-  const container = document.getElementById('service-container');
-  if (!container) return;
+function mostrarUsuario() {
+  const nombre = nombreUsuario();
+  $('saludo-nombre').textContent = nombre;
+  $('avatar-iniciales').textContent = iniciales(nombre);
+  $('menu-nombre').textContent = nombre;
+  $('menu-mail').textContent = usuario.email;
+  $('perfil-nombre').value = usuario.user_metadata?.full_name || '';
+}
 
-  const { data: services, error } = await _supabase
+function conectarEventos() {
+  $('boton-avatar').addEventListener('click', alternarMenu);
+  $('boton-perfil').addEventListener('click', () => { cerrarMenu(); abrirVentana('ventana-perfil'); });
+  $('boton-salir').addEventListener('click', salir);
+  $('boton-nueva-consulta').addEventListener('click', () => abrirConsulta());
+  $('servicio-consultar').addEventListener('click', () => {
+    const id = servicioAbierto?.id;
+    cerrarVentana('ventana-servicio');
+    abrirConsulta(id);
+  });
+  $('form-consulta').addEventListener('submit', enviarConsulta);
+  $('form-perfil').addEventListener('submit', guardarPerfil);
+  $('boton-cambiar-clave').addEventListener('click', cambiarClave);
+
+  $('lista-servicios').addEventListener('click', e => {
+    const fila = e.target.closest('[data-servicio]');
+    if (fila) abrirServicio(Number(fila.dataset.servicio));
+  });
+
+  // Cerrar ventanas: botón ×, clic afuera o tecla Esc.
+  document.querySelectorAll('.ventana').forEach(ventana => {
+    ventana.addEventListener('click', e => {
+      if (e.target === ventana || e.target.closest('[data-cerrar]')) cerrarVentana(ventana.id);
+    });
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const abierta = document.querySelector('.ventana:not(.hidden)');
+    if (abierta) cerrarVentana(abierta.id);
+    else cerrarMenu();
+  });
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.menu-usuario')) cerrarMenu();
+  });
+}
+
+/* --- SERVICIOS --- */
+
+async function cargarServicios() {
+  const lista = $('lista-servicios');
+
+  const { data, error } = await _supabase
     .from('services')
     .select('*')
     .order('created_at', { ascending: true });
 
+  lista.removeAttribute('aria-busy');
+
   if (error) {
     console.error('Error al cargar servicios:', error);
-    container.innerHTML = `<li style="color: var(--danger); text-align: center;">Error al cargar tus servicios.</li>`;
+    lista.innerHTML = `<li class="lista__vacio">No pudimos cargar tus servicios. Probá recargar la página.</li>`;
     return;
   }
 
-  if (!services || services.length === 0) {
-    container.innerHTML = `<li style="color: var(--text-muted); text-align: center;">No tienes servicios activos asignados por el momento.</li>`;
+  servicios = data || [];
+
+  if (servicios.length === 0) {
+    lista.innerHTML = `<li class="lista__vacio">Todavía no tenés servicios cargados. Cuando arranquemos tu proyecto, lo vas a ver acá.</li>`;
     return;
   }
 
-  // Guardamos la lista globalmente para acceder al hacer clic
-  window.customerServicesList = services;
+  lista.innerHTML = servicios.map((s, i) => `
+    <li>
+      <button type="button" class="lista__fila" data-servicio="${i}">
+        <span class="lista__titulo">${escapar(s.title)}</span>
+        <span class="${claseEstado(s.status)}">${escapar(s.status)}</span>
+      </button>
+    </li>
+  `).join('');
 
-  container.innerHTML = services.map((service, index) => {
-    const statusLower = service.status.toLowerCase();
-    const isActive = statusLower === 'activo' || statusLower === 'al día';
-    const badgeClass = isActive ? 'badge active' : 'badge';
-
-    return `
-      <li onclick="openServiceModal(${index})">
-        <div class="service-item">
-          <span class="material-symbols-outlined icon">${service.icon || 'language'}</span>
-          <span>${service.title}</span>
-        </div>
-        <span class="${badgeClass}">${service.status}</span>
-      </li>
-    `;
-  }).join('');
+  actualizarOpcionesConsulta();
 }
 
-/* --- CONTROL DEL MODAL DE DETALLE DE SERVICIO --- */
+function abrirServicio(indice) {
+  const s = servicios[indice];
+  if (!s) return;
+  servicioAbierto = s;
 
-function openServiceModal(index) {
-  const service = window.customerServicesList[index];
-  if (!service) return;
+  $('servicio-titulo').textContent = s.title;
+  const estado = $('servicio-estado');
+  estado.textContent = s.status;
+  estado.className = claseEstado(s.status);
+  $('servicio-descripcion').textContent = s.description || 'Todavía no cargamos el detalle de este servicio.';
 
-  currentSelectedService = service;
+  const link = $('servicio-link');
+  const url = linkSeguro(s.external_link);
+  link.classList.toggle('hidden', !url);
+  if (url) link.href = url; else link.removeAttribute('href');
 
-  document.getElementById('modal-service-title').innerText = service.title;
-  document.getElementById('modal-service-icon').innerText = service.icon || 'language';
-  document.getElementById('modal-service-desc').innerText = service.description || 'Sin información detallada por el momento.';
-  
-  // Estado y badge
-  const statusBadge = document.getElementById('modal-service-status');
-  statusBadge.innerText = service.status;
-  const isActive = service.status.toLowerCase() === 'activo' || service.status.toLowerCase() === 'al día';
-  statusBadge.className = isActive ? 'badge active' : 'badge';
-
-  // Enlace externo (si existe)
-  const linkContainer = document.getElementById('modal-service-link-container');
-  const linkAnchor = document.getElementById('modal-service-link');
-  if (service.external_link && service.external_link.trim() !== '') {
-    linkAnchor.href = service.external_link;
-    linkContainer.classList.remove('hidden');
-  } else {
-    linkContainer.classList.add('hidden');
-  }
-
-  document.getElementById('service-detail-modal').classList.remove('hidden');
+  abrirVentana('ventana-servicio');
 }
 
-function closeServiceModal() {
-  const modal = document.getElementById('service-detail-modal');
-  if (modal) modal.classList.add('hidden');
-  currentSelectedService = null;
-}
+/* --- CONSULTAS DE SOPORTE --- */
 
-/* --- MÓDULO DE TICKETS DE SOPORTE --- */
+async function cargarConsultas() {
+  const lista = $('lista-consultas');
 
-async function loadCustomerTickets() {
-  const container = document.getElementById('tickets-container');
-  if (!container) return;
-
-  const { data: tickets, error } = await _supabase
+  const { data, error } = await _supabase
     .from('tickets')
     .select('*')
     .order('created_at', { ascending: false });
 
+  lista.removeAttribute('aria-busy');
+
   if (error) {
-    console.error('Error al cargar tickets:', error);
-    container.innerHTML = `<li style="color: var(--danger); text-align: center;">Error al cargar tickets.</li>`;
+    console.error('Error al cargar consultas:', error);
+    lista.innerHTML = `<li class="lista__vacio">No pudimos cargar tus consultas. Probá recargar la página.</li>`;
     return;
   }
 
-  if (!tickets || tickets.length === 0) {
-    container.innerHTML = `<li style="color: var(--text-muted); text-align: center; cursor: default;">No tienes tickets de soporte registrados.</li>`;
+  if (!data || data.length === 0) {
+    lista.innerHTML = `<li class="lista__vacio">Si algo no anda o necesitás un cambio, mandanos una consulta y la seguís desde acá.</li>`;
     return;
   }
 
-  container.innerHTML = tickets.map(ticket => {
-    const isClosed = ticket.status.toLowerCase() === 'resuelto';
-    const badgeClass = isClosed ? 'badge active' : 'badge';
+  const PRIORIDADES = { Baja: 'Puede esperar', Media: 'Normal', Alta: 'Urgente' };
 
-    return `
-      <li style="cursor: default;">
-        <div class="service-item">
-          <span class="material-symbols-outlined icon">confirmation_number</span>
-          <div>
-            <strong style="display: block; font-size: 0.95rem;">${ticket.subject}</strong>
-            <small style="color: var(--text-muted); font-size: 0.8rem;">Prioridad: ${ticket.priority}</small>
-          </div>
-        </div>
-        <span class="${badgeClass}">${ticket.status}</span>
-      </li>
-    `;
-  }).join('');
+  lista.innerHTML = data.map(t => `
+    <li>
+      <div class="lista__fila">
+        <span>
+          <span class="lista__titulo">${escapar(t.subject)}</span>
+          <span class="lista__detalle">${escapar(PRIORIDADES[t.priority] || t.priority)}</span>
+        </span>
+        <span class="${claseEstado(t.status)}">${escapar(t.status)}</span>
+      </div>
+    </li>
+  `).join('');
 }
 
-function openTicketModal(serviceId = null) {
-  const modal = document.getElementById('ticket-modal');
-  const serviceSelect = document.getElementById('ticket-service-id');
-  
-  if (window.customerServicesList && window.customerServicesList.length > 0) {
-    serviceSelect.innerHTML = `<option value="">-- General / Consulta global --</option>` +
-      window.customerServicesList.map(s => `<option value="${s.id}">${s.title}</option>`).join('');
-  }
-
-  if (serviceId) {
-    serviceSelect.value = serviceId;
-  }
-
-  document.getElementById('ticket-form').reset();
-  document.getElementById('ticket-response-msg').innerText = '';
-  modal.classList.remove('hidden');
+function actualizarOpcionesConsulta() {
+  const select = $('consulta-servicio');
+  select.innerHTML = '<option value="">Consulta general</option>' +
+    servicios.map(s => `<option value="${escapar(s.id)}">${escapar(s.title)}</option>`).join('');
 }
 
-function closeTicketModal() {
-  const modal = document.getElementById('ticket-modal');
-  if (modal) modal.classList.add('hidden');
+function abrirConsulta(servicioId = null) {
+  $('form-consulta').reset();
+  avisar('consulta-mensaje', '');
+  if (servicioId) $('consulta-servicio').value = servicioId;
+  abrirVentana('ventana-consulta');
 }
 
-function openTicketFromService() {
-  if (currentSelectedService) {
-    const serviceId = currentSelectedService.id;
-    closeServiceModal();
-    openTicketModal(serviceId);
-  }
-}
-
-async function handleCreateTicket(event) {
+async function enviarConsulta(event) {
   event.preventDefault();
-  
-  const submitBtn = document.getElementById('btn-submit-ticket');
-  const msgDiv = document.getElementById('ticket-response-msg');
+  const form = event.currentTarget;
+  const boton = form.querySelector('button[type="submit"]');
 
-  const serviceId = document.getElementById('ticket-service-id').value || null;
-  const subject = document.getElementById('ticket-subject').value.trim();
-  const priority = document.getElementById('ticket-priority').value;
-  const message = document.getElementById('ticket-message').value.trim();
+  const asunto = $('consulta-asunto').value.trim();
+  const detalle = $('consulta-detalle').value.trim();
 
-  const { data: { session } } = await _supabase.auth.getSession();
-  if (!session) return;
-
-  submitBtn.disabled = true;
-  submitBtn.innerText = "Enviando...";
-  msgDiv.style.color = "var(--text-muted)";
-  msgDiv.innerText = "Guardando solicitud...";
-
-  const { error } = await _supabase
-    .from('tickets')
-    .insert([
-      {
-        user_id: session.user.id,
-        service_id: serviceId,
-        subject: subject,
-        priority: priority,
-        message: message,
-        status: 'Abierto'
-      }
-    ]);
-
-  submitBtn.disabled = false;
-  submitBtn.innerText = "Enviar Ticket";
-
-  if (error) {
-    console.error("Error al crear ticket:", error);
-    msgDiv.style.color = "var(--danger)";
-    msgDiv.innerText = "Error al enviar: " + error.message;
-  } else {
-    msgDiv.style.color = "var(--accent)";
-    msgDiv.innerText = "¡Ticket enviado con éxito!";
-    await loadCustomerTickets();
-    setTimeout(() => {
-      closeTicketModal();
-    }, 1200);
-  }
-}
-
-/* --- CONTROL DE DROPDOWN Y MODAL DE PERFIL --- */
-
-function toggleUserMenu() {
-  const dropdown = document.getElementById('user-dropdown');
-  if (dropdown) dropdown.classList.toggle('hidden');
-}
-
-document.addEventListener('click', (e) => {
-  const avatarBtn = document.getElementById('user-avatar-btn');
-  const dropdown = document.getElementById('user-dropdown');
-  if (avatarBtn && dropdown && !avatarBtn.contains(e.target) && !dropdown.contains(e.target)) {
-    dropdown.classList.add('hidden');
-  }
-});
-
-function openProfileModal() {
-  const dropdown = document.getElementById('user-dropdown');
-  if (dropdown) dropdown.classList.add('hidden');
-  document.getElementById('profile-modal').classList.remove('hidden');
-}
-
-function closeProfileModal() {
-  document.getElementById('profile-modal').classList.add('hidden');
-  document.getElementById('profile-message').innerText = '';
-}
-
-async function handleUpdateProfile() {
-  const newName = document.getElementById('update-fullname').value.trim();
-  const msgDiv = document.getElementById('profile-message');
-
-  if (!newName) {
-    msgDiv.style.color = 'var(--danger)';
-    msgDiv.innerText = "Ingresá un nombre válido.";
+  if (!asunto || !detalle) {
+    avisar('consulta-mensaje', 'Completá el asunto y contanos qué pasa.', 'error');
     return;
   }
 
-  msgDiv.style.color = 'var(--text-muted)';
-  msgDiv.innerText = "Guardando...";
+  boton.disabled = true;
+  avisar('consulta-mensaje', 'Enviando…');
 
-  const { error } = await _supabase.auth.updateUser({
-    data: { full_name: newName }
+  const { error } = await _supabase.from('tickets').insert([{
+    user_id: usuario.id,
+    service_id: $('consulta-servicio').value || null,
+    subject: asunto,
+    priority: $('consulta-prioridad').value,
+    message: detalle,
+    status: 'Abierto'
+  }]);
+
+  boton.disabled = false;
+
+  if (error) {
+    console.error('Error al crear consulta:', error);
+    avisar('consulta-mensaje', 'No se pudo enviar. Probá de nuevo en un rato.', 'error');
+    return;
+  }
+
+  avisar('consulta-mensaje', 'Listo, la recibimos.', 'ok');
+  await cargarConsultas();
+  setTimeout(() => cerrarVentana('ventana-consulta'), 1200);
+}
+
+/* --- VENTANAS --- */
+
+function abrirVentana(id) {
+  ultimoFoco = document.activeElement;
+  const ventana = $(id);
+  ventana.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  const primero = ventana.querySelector('input, select, textarea') || ventana.querySelector('[data-cerrar]');
+  if (primero) primero.focus();
+}
+
+function cerrarVentana(id) {
+  $(id).classList.add('hidden');
+  document.body.style.overflow = '';
+  if (id === 'ventana-servicio') servicioAbierto = null;
+  if (id === 'ventana-perfil') avisar('perfil-mensaje', '');
+  if (ultimoFoco && document.contains(ultimoFoco)) ultimoFoco.focus();
+}
+
+/* --- MENÚ Y CUENTA --- */
+
+function alternarMenu() {
+  const menu = $('menu-usuario');
+  const abrir = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !abrir);
+  $('boton-avatar').setAttribute('aria-expanded', String(abrir));
+}
+
+function cerrarMenu() {
+  $('menu-usuario').classList.add('hidden');
+  $('boton-avatar').setAttribute('aria-expanded', 'false');
+}
+
+async function guardarPerfil(event) {
+  event.preventDefault();
+  const nombre = $('perfil-nombre').value.trim();
+
+  if (!nombre) {
+    avisar('perfil-mensaje', 'Escribí tu nombre o el de tu negocio.', 'error');
+    return;
+  }
+
+  avisar('perfil-mensaje', 'Guardando…');
+  const { data, error } = await _supabase.auth.updateUser({ data: { full_name: nombre } });
+
+  if (error) {
+    avisar('perfil-mensaje', 'No se pudo guardar. Probá de nuevo en un rato.', 'error');
+    return;
+  }
+
+  if (data?.user) usuario = data.user;
+  else usuario.user_metadata = { ...usuario.user_metadata, full_name: nombre };
+  mostrarUsuario();
+  avisar('perfil-mensaje', 'Guardado.', 'ok');
+  setTimeout(() => cerrarVentana('ventana-perfil'), 1000);
+}
+
+async function cambiarClave() {
+  avisar('perfil-mensaje', 'Enviando…');
+
+  const { error } = await _supabase.auth.resetPasswordForEmail(usuario.email, {
+    redirectTo: new URL('index.html', window.location.href).href
   });
 
   if (error) {
-    msgDiv.style.color = 'var(--danger)';
-    msgDiv.innerText = "Error: " + error.message;
-  } else {
-    msgDiv.style.color = 'var(--accent)';
-    msgDiv.innerText = "¡Perfil actualizado!";
-    document.getElementById('dropdown-name').innerText = newName;
-    document.getElementById('user-email').innerText = newName;
-    setTimeout(() => closeProfileModal(), 1200);
+    avisar('perfil-mensaje', 'No se pudo enviar el mail. Probá de nuevo en un rato.', 'error');
+    return;
   }
+  avisar('perfil-mensaje', 'Te mandamos un link a tu mail para crear la contraseña nueva.', 'ok');
 }
 
-async function handleResetPassword() {
-  const msgDiv = document.getElementById('profile-message');
-  msgDiv.style.color = 'var(--text-muted)';
-  msgDiv.innerText = "Enviando correo...";
-
-  const { error } = await _supabase.auth.resetPasswordForEmail(currentUserEmail, {
-    redirectTo: window.location.origin + '/index.html'
-  });
-
-  if (error) {
-    msgDiv.style.color = 'var(--danger)';
-    msgDiv.innerText = "Error: " + error.message;
-  } else {
-    msgDiv.style.color = 'var(--accent)';
-    msgDiv.innerText = "Revisá tu casilla de correo.";
-  }
-}
-
-async function handleLogout() {
-  const { error } = await _supabase.auth.signOut();
-  if (!error) {
-    window.location.href = 'index.html';
-  }
+async function salir() {
+  await _supabase.auth.signOut();
+  window.location.replace('index.html');
 }

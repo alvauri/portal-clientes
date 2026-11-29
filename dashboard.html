@@ -3,190 +3,145 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Panel Privado — Portal</title>
+  <title>Tu panel · Portal de clientes · ualvarez</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#F3EDE4">
+  <link rel="icon" type="image/svg+xml" href="./assets/img/favicon.svg">
+  <link rel="apple-touch-icon" href="./assets/img/ua-icono-512.png">
+  <link rel="preload" href="./assets/fonts/SpaceGrotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./assets/css/styles.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body class="dashboard-body">
+<body>
 
-  <!-- HEADER NAVEGACIÓN SUPERIOR -->
-  <header class="dashboard-header">
-    <div class="header-logo">
-      <img src="./assets/img/logo.svg" alt="Logo ualvarez." class="brand-logo-sm">
-    </div>
+  <header class="barra">
+    <a href="dashboard.html" aria-label="ualvarez, inicio del panel">
+      <img src="./assets/img/ua-monograma.svg" alt="" class="barra__logo" width="48" height="19">
+    </a>
 
-    <!-- Avatar y Menú de Usuario -->
-    <div class="user-menu-container">
-      <button id="user-avatar-btn" class="avatar-btn" onclick="toggleUserMenu()">
-        <span class="material-symbols-outlined">account_circle</span>
+    <div class="menu-usuario">
+      <button type="button" id="boton-avatar" class="avatar" aria-haspopup="true" aria-expanded="false" aria-controls="menu-usuario">
+        <span id="avatar-iniciales" aria-hidden="true"></span>
+        <span class="sr-only">Tu cuenta</span>
       </button>
-
-      <!-- Dropdown Flotante -->
-      <div id="user-dropdown" class="user-dropdown hidden">
-        <div class="dropdown-header">
-          <p class="dropdown-user-name" id="dropdown-name">Cargando...</p>
-          <p class="dropdown-user-email" id="dropdown-email">cargando@mail.com</p>
+      <div id="menu-usuario" class="menu hidden">
+        <div class="menu__cabecera">
+          <p class="menu__nombre" id="menu-nombre"></p>
+          <p class="menu__mail" id="menu-mail"></p>
         </div>
-        <hr class="dropdown-divider">
-        <button class="dropdown-item" onclick="openProfileModal()">
-          <span class="material-symbols-outlined">person</span>
-          Mi Perfil
-        </button>
-        <button class="dropdown-item danger-text" onclick="handleLogout()">
-          <span class="material-symbols-outlined">logout</span>
-          Cerrar Sesión
-        </button>
+        <button type="button" class="menu__opcion" id="boton-perfil">Tus datos</button>
+        <button type="button" class="menu__opcion" id="boton-salir">Cerrar sesión</button>
       </div>
     </div>
   </header>
 
-<!-- CONTENIDO PRINCIPAL: SERVICIOS -->
-<main class="dashboard-card">
-  <h1>Área Exclusiva de Cliente</h1>
-  <p class="card-subtitle">
-    Sesión iniciada como: <strong id="user-email" style="color: var(--accent);">cargando...</strong>
-  </p>
+  <main class="panel">
+    <div class="panel__saludo">
+      <p class="etiqueta">Hola,</p>
+      <h1 class="titulo" id="saludo-nombre">&nbsp;</h1>
+    </div>
 
-  <!-- Lista dinámica conectada a Supabase -->
-<ul class="service-list" id="service-container">
-  <!-- Tarjetas Skeleton animadas mientras carga -->
-  <li class="skeleton-item"></li>
-  <li class="skeleton-item"></li>
-  <li class="skeleton-item"></li>
-</ul>
-</main>
-  <!-- MODAL DE PERFIL (Flotante) -->
-  <div id="profile-modal" class="modal-overlay hidden">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3>Gestionar Perfil</h3>
-        <button class="modal-close" onclick="closeProfileModal()">&times;</button>
+    <section class="tarjeta" aria-labelledby="titulo-servicios">
+      <div class="tarjeta__cabecera">
+        <h2 class="etiqueta" id="titulo-servicios">Tus servicios</h2>
       </div>
-      <div class="modal-body">
-        <div class="input-group">
-          <label for="update-fullname">Nombre / Empresa</label>
-          <input type="text" id="update-fullname" placeholder="Tu nombre o empresa" />
-        </div>
+      <ul class="lista" id="lista-servicios" aria-busy="true">
+        <li class="cargando"></li>
+        <li class="cargando"></li>
+        <li class="cargando"></li>
+      </ul>
+    </section>
 
-        <div class="modal-actions">
-          <button onclick="handleUpdateProfile()" class="btn-primary">
-            <span class="material-symbols-outlined icon-btn">save</span>
-            Guardar Nombre
-          </button>
-          <button onclick="handleResetPassword()" class="btn-secondary">
-            <span class="material-symbols-outlined icon-btn">lock_reset</span>
-            Restablecer Clave
-          </button>
-        </div>
-
-        <div id="profile-message" class="message"></div>
+    <section class="tarjeta" aria-labelledby="titulo-soporte">
+      <div class="tarjeta__cabecera">
+        <h2 class="etiqueta" id="titulo-soporte">Soporte</h2>
+        <button type="button" class="boton-link" id="boton-nueva-consulta">+ Nueva consulta</button>
       </div>
+      <ul class="lista" id="lista-consultas" aria-busy="true">
+        <li class="cargando"></li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- Detalle de un servicio -->
+  <div class="ventana hidden" id="ventana-servicio">
+    <div class="ventana__caja" role="dialog" aria-modal="true" aria-labelledby="servicio-titulo">
+      <div class="ventana__cabecera">
+        <div>
+          <h2 class="subtitulo" id="servicio-titulo"></h2>
+          <span class="estado" id="servicio-estado"></span>
+        </div>
+        <button type="button" class="boton-cerrar" data-cerrar aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="ventana__bloque">
+        <p class="etiqueta">Qué incluye</p>
+        <p id="servicio-descripcion"></p>
+      </div>
+      <div class="ventana__acciones">
+        <a class="boton boton--secundario hidden" id="servicio-link" target="_blank" rel="noopener noreferrer">Verlo en línea</a>
+        <button type="button" class="boton" id="servicio-consultar">Hacer una consulta sobre esto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Nueva consulta de soporte -->
+  <div class="ventana hidden" id="ventana-consulta">
+    <div class="ventana__caja" role="dialog" aria-modal="true" aria-labelledby="consulta-titulo">
+      <div class="ventana__cabecera">
+        <h2 class="subtitulo" id="consulta-titulo">Nueva consulta</h2>
+        <button type="button" class="boton-cerrar" data-cerrar aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-consulta" novalidate>
+        <div class="campo">
+          <label class="etiqueta" for="consulta-servicio">Sobre qué</label>
+          <select id="consulta-servicio">
+            <option value="">Consulta general</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label class="etiqueta" for="consulta-asunto">Asunto</label>
+          <input type="text" id="consulta-asunto" maxlength="120" placeholder="No llegan los mails de la web" required>
+        </div>
+        <div class="campo">
+          <label class="etiqueta" for="consulta-prioridad">Qué tan urgente es</label>
+          <select id="consulta-prioridad">
+            <option value="Baja">Puede esperar</option>
+            <option value="Media" selected>Normal</option>
+            <option value="Alta">Urgente</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label class="etiqueta" for="consulta-detalle">Contanos qué pasa</label>
+          <textarea id="consulta-detalle" rows="4" maxlength="2000" placeholder="Qué estabas haciendo, qué esperabas que pase y qué pasó." required></textarea>
+        </div>
+        <button type="submit" class="boton">Enviar consulta</button>
+        <p class="mensaje" id="consulta-mensaje" role="status"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- Datos de la cuenta -->
+  <div class="ventana hidden" id="ventana-perfil">
+    <div class="ventana__caja" role="dialog" aria-modal="true" aria-labelledby="perfil-titulo">
+      <div class="ventana__cabecera">
+        <h2 class="subtitulo" id="perfil-titulo">Tus datos</h2>
+        <button type="button" class="boton-cerrar" data-cerrar aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-perfil" novalidate>
+        <div class="campo">
+          <label class="etiqueta" for="perfil-nombre">Nombre o negocio</label>
+          <input type="text" id="perfil-nombre" maxlength="80" autocomplete="organization" required>
+        </div>
+        <div class="ventana__acciones">
+          <button type="submit" class="boton">Guardar</button>
+          <button type="button" class="boton boton--secundario" id="boton-cambiar-clave">Cambiar contraseña</button>
+        </div>
+        <p class="mensaje" id="perfil-mensaje" role="status"></p>
+      </form>
     </div>
   </div>
 
   <script src="./assets/js/config.js"></script>
   <script src="./assets/js/dashboard.js"></script>
-
-  <!-- MODAL DE DETALLE DEL SERVICIO -->
-<div id="service-detail-modal" class="modal-overlay hidden">
-  <div class="modal-card">
-    <div class="modal-header">
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <span class="material-symbols-outlined icon" id="modal-service-icon" style="color: var(--accent);">language</span>
-        <h3 id="modal-service-title">Cargando...</h3>
-      </div>
-      <button onclick="closeServiceModal()" class="btn-close">&times;</button>
-    </div>
-    
-    <div class="modal-body" style="margin-top: 15px;">
-      <p style="margin-bottom: 12px; color: var(--text-muted);">
-        Estado actual: <strong id="modal-service-status" class="badge">--</strong>
-      </p>
-      
-      <div style="background: rgba(255, 255, 255, 0.03); padding: 14px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 15px;">
-        <h4 style="margin-bottom: 6px; font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Descripción & Alcance</h4>
-        <p id="modal-service-desc" style="font-size: 0.95rem; line-height: 1.5; color: var(--text-main);">
-          --
-        </p>
-      </div>
-
-      <!-- Enlace externo (si existe link de demo o producción) -->
-      <div id="modal-service-link-container" class="hidden" style="margin-bottom: 15px;">
-        <a id="modal-service-link" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 4px;">
-          <span class="material-symbols-outlined" style="font-size: 1.1rem;">open_in_new</span>
-          Ver proyecto en producción
-        </a>
-      </div>
-
-      <!-- Acceso directo a Soporte / Tickets -->
-      <button onclick="openTicketFromService()" class="btn-primary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px;">
-        <span class="material-symbols-outlined">support_agent</span>
-        Solicitar Soporte sobre este servicio
-      </button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL DE CREACIÓN DE TICKET -->
-<div id="ticket-modal" class="modal-overlay hidden">
-  <div class="modal-card">
-    <div class="modal-header">
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <span class="material-symbols-outlined icon" style="color: var(--accent);">confirmation_number</span>
-        <h3>Solicitar Soporte Técnico</h3>
-      </div>
-      <button onclick="closeTicketModal()" class="btn-close">&times;</button>
-    </div>
-    
-    <form id="ticket-form" onsubmit="handleCreateTicket(event)" class="modal-body" style="margin-top: 15px;">
-      <div style="margin-bottom: 12px;">
-        <label style="font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Servicio Afectado</label>
-        <select id="ticket-service-id" class="input-field" style="width: 100%; background: #1a1a1a; color: white; padding: 10px; border-radius: 6px; border: 1px solid var(--border);">
-          <option value="">-- General / Consulta global --</option>
-        </select>
-      </div>
-
-      <div style="margin-bottom: 12px;">
-        <label style="font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Asunto</label>
-        <input type="text" id="ticket-subject" placeholder="Ej: Error al acceder al dominio" required class="input-field" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: #1a1a1a; color: white;">
-      </div>
-
-      <div style="margin-bottom: 12px;">
-        <label style="font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Prioridad</label>
-        <select id="ticket-priority" class="input-field" style="width: 100%; background: #1a1a1a; color: white; padding: 10px; border-radius: 6px; border: 1px solid var(--border);">
-          <option value="Baja">Baja</option>
-          <option value="Media" selected>Media</option>
-          <option value="Alta">Alta</option>
-        </select>
-      </div>
-
-      <div style="margin-bottom: 15px;">
-        <label style="font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Detalle de la consulta</label>
-        <textarea id="ticket-message" rows="4" placeholder="Describí tu inconveniente o consulta..." required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: #1a1a1a; color: white; resize: vertical;"></textarea>
-      </div>
-
-      <div id="ticket-response-msg" style="margin-bottom: 10px; font-size: 0.85rem;"></div>
-
-      <button type="submit" id="btn-submit-ticket" class="btn-primary" style="width: 100%;">
-        Enviar Ticket
-      </button>
-    </form>
-  </div>
-</div>
-<!-- SECCIÓN DE HISTORIAL DE TICKETS -->
-<section style="margin-top: 30px;">
-  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-    <h3 style="font-size: 1.1rem; font-weight: 500;">Historial de Soporte</h3>
-    <button onclick="openTicketModal()" class="btn-primary" style="font-size: 0.85rem; padding: 6px 12px; display: flex; align-items: center; gap: 4px;">
-      <span class="material-symbols-outlined" style="font-size: 1rem;">add</span>
-      Nuevo Ticket
-    </button>
-  </div>
-
-  <ul class="service-list" id="tickets-container">
-    <li class="skeleton-item"></li>
-  </ul>
-</section>
 </body>
 </html>
